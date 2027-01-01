@@ -9,10 +9,15 @@ export default function CollectionDetail() {
   const { slug } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const load = () => {
     setLoading(true);
-    api.get(`/collections/${slug}`).then(({ data }) => setData(data)).finally(() => setLoading(false));
+    setError(false);
+    api.get(`/collections/${slug}`)
+      .then(({ data }) => setData(data))
+      .catch(() => { setData(null); setError(true); })
+      .finally(() => setLoading(false));
   };
   useEffect(load, [slug]);
 
@@ -39,6 +44,8 @@ export default function CollectionDetail() {
 
         {loading ? (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="glass rounded-2xl h-96 animate-pulse-soft" />)}</div>
+        ) : error ? (
+          <div className="glass rounded-2xl p-10 text-center text-sm text-[#94A3B8]">Collection not found or unavailable.</div>
         ) : data?.items?.length === 0 ? (
           <div className="glass rounded-2xl p-10 text-center text-sm text-[#94A3B8]">No promptlets in this collection yet.</div>
         ) : (

@@ -25,6 +25,9 @@ export default function ReversePrompt() {
 
   useEffect(() => {
     api.get("/me/usage").then(({ data }) => setCredits(data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     return () => { if (preview) URL.revokeObjectURL(preview); };
   }, [preview]);
 

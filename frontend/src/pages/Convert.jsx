@@ -17,7 +17,12 @@ export default function Convert() {
   const [credits, setCredits] = useState(null);
   const [copied, setCopied] = useState(null);
 
-  useEffect(() => { api.get("/me/usage").then(({ data }) => setCredits(data)); }, []);
+  useEffect(() => { api.get("/me/usage").then(({ data }) => setCredits(data)).catch(() => {}); }, []);
+
+  const handleSourceChange = (nextSource) => {
+    setSource(nextSource);
+    setTargets((current) => current.filter((item) => item !== nextSource));
+  };
 
   const swap = () => {
     const nextSource = targets[0] || "Midjourney";
@@ -96,7 +101,7 @@ export default function Convert() {
 
         <form onSubmit={convert} className="glass-strong rounded-2xl p-6 grid gap-5" data-testid="convert-form">
           <div className="grid sm:grid-cols-[1fr_auto_1fr] gap-3 items-end">
-            <Picker label="From" value={source} onChange={setSource} testid="convert-source" />
+            <Picker label="From" value={source} onChange={handleSourceChange} testid="convert-source" />
             <button type="button" onClick={swap} aria-label="Swap" className="self-end sm:self-auto h-10 w-10 rounded-full grid place-items-center btn-ghost-glass" data-testid="convert-swap">
               <Repeat className="h-4 w-4" />
             </button>

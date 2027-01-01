@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { LayoutGrid, Wand2, Store, BookOpen, Repeat, History, Heart, CreditCard, Settings, LogOut, Sparkles, ArrowUpRight, AlertTriangle, ShieldCheck } from "lucide-react";
+import { LayoutGrid, Wand2, ImagePlus, Store, BookOpen, Repeat, History, Heart, CreditCard, Settings, LogOut, Sparkles, ArrowUpRight, AlertTriangle, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 const nav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutGrid, testid: "side-dashboard" },
   { to: "/generate", label: "Generate", icon: Wand2, testid: "side-generate" },
+  { to: "/reverse-prompt", label: "Reverse Prompt", icon: ImagePlus, testid: "side-reverse-prompt" },
   { to: "/marketplace", label: "Promptlets", icon: Store, testid: "side-marketplace" },
   { to: "/collections", label: "Collections", icon: BookOpen, testid: "side-collections" },
   { to: "/convert", label: "Convert", icon: Repeat, testid: "side-convert" },

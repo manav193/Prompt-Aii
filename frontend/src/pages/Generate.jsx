@@ -31,8 +31,8 @@ export default function Generate() {
   const [requestId, setRequestId] = useState(null);
   const outputRef = useRef(null);
 
-  const loadCredits = () => api.get("/me/usage").then(({ data }) => setCredits(data));
-  const loadHistory = () => api.get("/me/history?limit=6").then(({ data }) => setHistory(data.items || []));
+  const loadCredits = () => api.get("/me/usage").then(({ data }) => setCredits(data)).catch(() => {});
+  const loadHistory = () => api.get("/me/history?limit=6").then(({ data }) => setHistory(data.items || [])).catch(() => {});
 
   useEffect(() => { loadCredits(); loadHistory(); }, []);
 
@@ -50,10 +50,16 @@ export default function Generate() {
     const feedbackRequestId = globalThis.crypto?.randomUUID?.() || `req_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     setRequestId(feedbackRequestId);
     try {
-      const requestIdea = `Prompt depth: ${promptDepth}\n${idea.trim()}`;
-      const { data } = await api.post("/generate/optimize", { idea: requestIdea, model, category, request_id: feedbackRequestId });
+      const { data } = await api.post("/generate/optimize", {
+        idea: idea.trim(),
+        prompt_depth: promptDepth,
+        model,
+        category,
+        request_id: feedbackRequestId,
+      });
       setOptimized(data.prompt);
       setCredits(data.credits);
+      if (data.request_id) setRequestId(data.request_id);
       toast.success(`Optimized for ${model} · ${promptDepth === "deep" ? "Deep" : "High-level"} · −${data.cost} credits`);
       loadHistory();
       setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
@@ -78,6 +84,7 @@ export default function Generate() {
     a.href = URL.createObjectURL(blob);
     a.download = `promptai-${model.toLowerCase().replace(/\s/g, "-")}.txt`;
     document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(a.href);
     toast.success("Exported.");
   };
 
@@ -170,7 +177,7 @@ export default function Generate() {
             {optimized && <div className="flex items-center gap-2"><IconBtn onClick={copy} icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy"} testid="output-copy" active={copied} /><IconBtn onClick={save} icon={Save} label={savedId ? "Saved" : "Save"} testid="output-save" active={!!savedId} /><IconBtn onClick={toggleFav} icon={Heart} label={favorited ? "Favorited" : "Favorite"} testid="output-favorite" active={favorited} /><IconBtn onClick={exportText} icon={Download} label="Export" testid="output-export" active={false} /></div>}
           </div>
           <pre className="mt-4 whitespace-pre-wrap text-[14.5px] leading-relaxed font-mono-pa text-white/90 min-h-[140px]" data-testid="output-text">{optimized || (loading ? "Generating..." : "Your optimized prompt will appear here.")}</pre>
-          <PromptFeedback idea={idea} prompt={optimized} model={model} category={category} requestId={requestId} />
+          {optimized && <PromptFeedback idea={idea} prompt={optimized} model={model} category={category} requestId={requestId} />}
         </div>
 
         <div className="mt-10">
