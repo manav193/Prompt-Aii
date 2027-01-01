@@ -4,6 +4,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 import os
+import re
 import uuid
 import logging
 import secrets
@@ -32,13 +33,17 @@ from collections_data import (
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-JWT_SECRET = os.environ["JWT_SECRET"]
+MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+DB_NAME = os.environ.get("DB_NAME", "promptai")
+JWT_SECRET = os.environ.get("JWT_SECRET", "dev-insecure-jwt-secret-change-me")
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_MINUTES = 60 * 24  # 1 day
 REFRESH_TOKEN_DAYS = 7
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
+_default_secure = FRONTEND_URL.lower().startswith("https://")
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", str(_default_secure)).lower() in {"1", "true", "yes"}
+COOKIE_SAMESITE = os.environ.get("COOKIE_SAMESITE", "none" if COOKIE_SECURE else "lax").lower()
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -51,6 +56,8 @@ api = APIRouter(prefix="/api")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("promptai")
+if JWT_SECRET == "dev-insecure-jwt-secret-change-me":
+    logger.warning("JWT_SECRET is not set; using insecure development default.")
 
 
 # ---------------------------------------------------------------------------
@@ -95,8 +102,8 @@ def set_auth_cookies(response: Response, access_token: str, refresh_token: str) 
         key="access_token",
         value=access_token,
         httponly=True,
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
         max_age=ACCESS_TOKEN_MINUTES * 60,
         path="/",
     )
@@ -104,8 +111,8 @@ def set_auth_cookies(response: Response, access_token: str, refresh_token: str) 
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
         max_age=REFRESH_TOKEN_DAYS * 24 * 3600,
         path="/",
     )
@@ -118,8 +125,8 @@ def clear_auth_cookies(response: Response) -> None:
             key=name,
             value="",
             httponly=True,
-            secure=True,
-            samesite="none",
+            secure=COOKIE_SECURE,
+            samesite=COOKIE_SAMESITE,
             max_age=0,
             expires=0,
             path="/",
@@ -315,6 +322,8 @@ class OptimizeBody(BaseModel):
     idea: str = Field(min_length=3, max_length=4000)
     model: str = Field(min_length=1, max_length=40)
     category: str = Field(min_length=1, max_length=40)
+    prompt_depth: Optional[str] = Field(default=None, pattern="^(deep|high-level)$")
+    request_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class SavePromptBody(BaseModel):
@@ -494,10 +503,14 @@ async def refresh_token(request: Request, response: Response):
         user = await db.users.find_one({"user_id": payload["sub"]}, {"_id": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        tvf = user.get("tokens_valid_from")
+        iat = payload.get("iat")
+        if tvf is not None and iat is not None and int(iat) < int(tvf):
+            raise HTTPException(status_code=401, detail="Token revoked")
         access = create_access_token(user["user_id"], user["email"])
         response.set_cookie(
-            key="access_token", value=access, httponly=True, secure=True,
-            samesite="none", max_age=ACCESS_TOKEN_MINUTES * 60, path="/",
+            key="access_token", value=access, httponly=True, secure=COOKIE_SECURE,
+            samesite=COOKIE_SAMESITE, max_age=ACCESS_TOKEN_MINUTES * 60, path="/",
         )
         return {"ok": True}
     except jwt.PyJWTError:
@@ -665,11 +678,12 @@ async def list_promptlets(
     if max_credits is not None:
         mongo_filter["credits_cost"] = {"$lte": max_credits}
     if q:
+        safe_q = re.escape(q)
         mongo_filter["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"description": {"$regex": q, "$options": "i"}},
-            {"category": {"$regex": q, "$options": "i"}},
-            {"models": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": safe_q, "$options": "i"}},
+            {"description": {"$regex": safe_q, "$options": "i"}},
+            {"category": {"$regex": safe_q, "$options": "i"}},
+            {"models": {"$regex": safe_q, "$options": "i"}},
         ]
 
     docs = await db.promptlets.find(mongo_filter, {"_id": 0}).to_list(500)
@@ -855,17 +869,18 @@ async def list_reviews(promptlet_id: str):
 
 @api.post("/promptlets/{promptlet_id}/favorite")
 async def toggle_favorite(promptlet_id: str, body: FavoriteBody, user: dict = Depends(get_current_user)):
-    p = await db.promptlets.find_one({"promptlet_id": promptlet_id}, {"_id": 0, "promptlet_id": 1})
+    p = await db.promptlets.find_one({"$or": [{"promptlet_id": promptlet_id}, {"slug": promptlet_id}]}, {"_id": 0, "promptlet_id": 1})
     if not p:
         raise HTTPException(status_code=404, detail="Promptlet not found")
+    canonical_id = p["promptlet_id"]
     if body.favorite:
         await db.favorites.update_one(
-            {"user_id": user["user_id"], "promptlet_id": promptlet_id},
+            {"user_id": user["user_id"], "promptlet_id": canonical_id},
             {"$set": {"created_at": now_iso()}},
             upsert=True,
         )
     else:
-        await db.favorites.delete_one({"user_id": user["user_id"], "promptlet_id": promptlet_id})
+        await db.favorites.delete_one({"user_id": user["user_id"], "promptlet_id": canonical_id})
     return {"ok": True, "favorited": body.favorite}
 
 
@@ -961,17 +976,34 @@ async def optimize_prompt(body: OptimizeBody, user: dict = Depends(get_current_u
     if user.get("subscription") != "pro" and balance < OPTIMIZE_COST:
         raise HTTPException(status_code=402, detail=f"Not enough credits. You need {OPTIMIZE_COST} but have {balance}. Upgrade to Pro for unlimited credits.")
 
+    nl = chr(10)
+    raw_idea = body.idea.strip()
+    depth = body.prompt_depth
+    # Support legacy clients that prepended "Prompt depth: deep|high-level" to idea.
+    depth_prefix = re.match(r"^Prompt depth:\s*(deep|high-level)\s*\n+", raw_idea, re.IGNORECASE)
+    if depth_prefix:
+        depth = depth or depth_prefix.group(1).lower()
+        clean_idea = raw_idea[depth_prefix.end():].strip() or raw_idea
+    else:
+        clean_idea = raw_idea
+    depth = depth or "deep"
+    req_id = (body.request_id or "").strip() or f"optimize-{uuid.uuid4().hex[:12]}"
+
     instruction = (
         "You are PromptAI's prompt-engineering co-pilot. Given a user's plain-English idea, "
         "target AI model and category, produce one polished, production-ready prompt that is "
         "idiomatic for that model and category. Output ONLY the optimized prompt, with no preamble, "
         "quotes or commentary. Preserve proper nouns and concrete details. Keep it under 220 words."
     )
-    nl = chr(10)
-    user_text = f"Target model: {body.model}{nl}Category: {body.category}{nl}User idea:{nl}{body.idea.strip()}"
+    user_text = f"Target model: {body.model}{nl}Category: {body.category}{nl}Prompt depth: {depth}{nl}User idea:{nl}{clean_idea}"
     try:
         from services.nimo_client import generate_text
-        optimized = await generate_text(instruction=instruction, user_text=user_text, request_id=f"optimize-{uuid.uuid4().hex[:12]}")
+        optimized = await generate_text(
+            instruction=instruction,
+            user_text=user_text,
+            request_id=req_id,
+            context={"promptDepth": depth},
+        )
     except Exception as exc:
         logger.exception("NIMO-CORE optimizer call failed")
         raise HTTPException(status_code=502, detail=f"Optimizer is unavailable right now: {exc}")
@@ -981,16 +1013,25 @@ async def optimize_prompt(body: OptimizeBody, user: dict = Depends(get_current_u
         "history_id": uuid.uuid4().hex,
         "user_id": user["user_id"],
         "kind": "optimize",
-        "promptlet_name": (body.idea.strip().split(nl)[0][:80] or "Custom prompt"),
+        "promptlet_name": (clean_idea.split(nl)[0][:80] or "Custom prompt"),
         "category": body.category,
         "model": body.model,
-        "idea": body.idea.strip(),
+        "prompt_depth": depth,
+        "idea": clean_idea,
         "prompt": optimized,
         "cost": OPTIMIZE_COST,
         "created_at": now_iso(),
     }
     await db.prompt_history.insert_one(history_doc)
-    return {"ok": True, "prompt": optimized, "credits": credit_summary(user), "cost": OPTIMIZE_COST, "history_id": history_doc["history_id"]}
+    return {
+        "ok": True,
+        "prompt": optimized,
+        "credits": credit_summary(user),
+        "cost": OPTIMIZE_COST,
+        "history_id": history_doc["history_id"],
+        "request_id": req_id,
+        "prompt_depth": depth,
+    }
 
 
 @api.post("/generate/save")
@@ -1275,8 +1316,10 @@ async def admin_create_promptlet(body: AdminPromptletBody, _admin: dict = Depend
 async def admin_update_promptlet(slug: str, body: AdminPromptletBody, _admin: dict = Depends(require_admin)):
     update = {k: v for k, v in body.model_dump().items() if v is not None}
     update.pop("slug", None)
-    update["version"] = int(update.get("version", 1)) + 1 if update else 1
-    res = await db.promptlets.update_one({"slug": slug}, {"$set": update})
+    ops: dict = {"$inc": {"version": 1}}
+    if update:
+        ops["$set"] = update
+    res = await db.promptlets.update_one({"slug": slug}, ops)
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
@@ -1303,7 +1346,8 @@ async def admin_toggle_feature(slug: str, _admin: dict = Depends(require_admin))
 async def admin_list_users(q: Optional[str] = None, _admin: dict = Depends(require_admin)):
     f: dict = {}
     if q:
-        f["$or"] = [{"email": {"$regex": q, "$options": "i"}}, {"name": {"$regex": q, "$options": "i"}}]
+        safe_q = re.escape(q)
+        f["$or"] = [{"email": {"$regex": safe_q, "$options": "i"}}, {"name": {"$regex": safe_q, "$options": "i"}}]
     docs = await db.users.find(f, {"_id": 0, "password_hash": 0, "email_verification_token": 0}).sort("created_at", -1).to_list(500)
     return {"items": docs}
 

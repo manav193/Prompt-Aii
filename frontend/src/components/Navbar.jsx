@@ -43,12 +43,17 @@ export default function Navbar() {
             <NavLink to="/nimo-chat" className="btn-ghost-glass rounded-full px-3 sm:px-4 py-2 text-sm inline-flex items-center gap-2 border border-cyan/20" data-testid="navbar-nimo-chat">
               <MessageCircle className="h-4 w-4 text-cyan" /> <span>NIMO Chat</span>
             </NavLink>
-            {user && (
+            {user ? (
               <>
                 <NavLink to="/dashboard" className="hidden sm:inline-flex btn-ghost-glass rounded-full px-4 py-2 text-sm" data-testid="navbar-dashboard">Dashboard</NavLink>
                 <button onClick={handleLogout} className="btn-ghost-glass rounded-full px-3 py-2 text-sm inline-flex items-center gap-2" data-testid="navbar-logout">
                   <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Log out</span>
                 </button>
+              </>
+            ) : (
+              <>
+                <NavLink to="/signin" className="hidden sm:inline-flex btn-ghost-glass rounded-full px-4 py-2 text-sm" data-testid="navbar-signin">Sign in</NavLink>
+                <NavLink to="/signup" className="btn-primary rounded-full px-4 py-2 text-sm font-semibold" data-testid="navbar-signup">Get started</NavLink>
               </>
             )}
           </div>

@@ -1,12 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ThumbsUp, ThumbsDown, Copy, Share2, Check } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 
 export default function PromptFeedback({ idea, prompt, model, category, requestId }) {
   const [feedback, setFeedback] = useState(null);
   const [copied, setCopied] = useState(false);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    setFeedback(null);
+    setCopied(false);
+  }, [requestId, prompt]);
 
   const send = async (type, reason = null) => {
     if (!idea || !prompt || sending) return;
@@ -24,7 +29,7 @@ export default function PromptFeedback({ idea, prompt, model, category, requestI
       if (type === "like" || type === "dislike") setFeedback(type);
       toast.success(type === "like" ? "Thanks — this helps PromptAI learn." : "Thanks — we'll use this to improve.");
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Feedback could not be saved.");
+      toast.error(formatApiErrorDetail(err.response?.data?.detail) || "Feedback could not be saved.");
     } finally { setSending(false); }
   };
 

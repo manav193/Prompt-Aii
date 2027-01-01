@@ -46,6 +46,16 @@ def _register(session: requests.Session, email: str | None = None) -> str:
     return email
 
 
+@pytest.fixture(scope="module", autouse=True)
+def require_live_backend():
+    try:
+        r = requests.get(f"{API}/health", timeout=1.5)
+        if r.status_code != 200:
+            pytest.skip(f"Live backend unhealthy at {API}/health (HTTP {r.status_code})")
+    except requests.RequestException:
+        pytest.skip(f"Live backend not reachable at {BASE_URL}; start backend server to run E2E tests")
+
+
 @pytest.fixture
 def admin_session():
     s = requests.Session()
