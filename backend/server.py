@@ -8,13 +8,13 @@ import re
 import uuid
 import logging
 import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 import bcrypt
 import jwt
 import hashlib
-import math
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -450,6 +450,7 @@ async def login(body: LoginBody, request: Request, response: Response):
             locked_at = locked_at.replace(tzinfo=timezone.utc)
         if locked_at and (datetime.now(timezone.utc) - locked_at) < timedelta(minutes=15):
             raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in 15 minutes.")
+        await db.login_attempts.delete_one({"identifier": identifier})
 
     user = await db.users.find_one({"email": email})
     if not user or not user.get("password_hash") or not verify_password(body.password, user["password_hash"]):
@@ -548,7 +549,12 @@ async def reset_password(body: ResetBody):
         raise HTTPException(status_code=400, detail="Token expired")
     await db.users.update_one(
         {"user_id": token_doc["user_id"]},
-        {"$set": {"password_hash": hash_password(body.password)}},
+        {
+            "$set": {
+                "password_hash": hash_password(body.password),
+                "tokens_valid_from": int(datetime.now(timezone.utc).timestamp()) + 1,
+            }
+        },
     )
     await db.password_reset_tokens.update_one({"token": body.token}, {"$set": {"used": True}})
     return {"ok": True}
@@ -1409,9 +1415,8 @@ async def admin_delete_collection(slug: str, _admin: dict = Depends(require_admi
 
 
 # ---------------------------------------------------------------------------
-# Startup
+# Startup / Shutdown
 # ---------------------------------------------------------------------------
-@app.on_event("startup")
 async def on_startup():
     await db.users.create_index("email", unique=True)
     await db.users.create_index("user_id", unique=True)
@@ -1549,15 +1554,26 @@ async def seed_admin():
         logger.info("Updated admin password for %s", admin_email)
 
 
-@app.on_event("shutdown")
 async def on_shutdown():
     client.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await on_startup()
+    try:
+        yield
+    finally:
+        await on_shutdown()
+
+
+app.router.lifespan_context = lifespan
 
 
 # ---------------------------------------------------------------------------
 # CORS + mount router
 # ---------------------------------------------------------------------------
-register_feedback_routes(api, db, get_current_user)
+register_feedback_routes(api, lambda: db, get_current_user)
 app.include_router(api)
 
 cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", FRONTEND_URL).split(",") if o.strip()]

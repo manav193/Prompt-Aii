@@ -50,7 +50,16 @@ export default function Admin() {
 
 function Analytics() {
   const [data, setData] = useState(null);
-  useEffect(() => { api.get("/admin/analytics").then(({ data }) => setData(data)); }, []);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    api.get("/admin/analytics")
+      .then(({ data }) => setData(data))
+      .catch((err) => {
+        setError(true);
+        toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message);
+      });
+  }, []);
+  if (error) return <div className="glass rounded-2xl p-8 text-center text-sm text-[#94A3B8]">Could not load analytics.</div>;
   if (!data) return <div className="glass rounded-2xl h-72 animate-pulse-soft" />;
   const t = data.totals;
   return (
@@ -117,7 +126,13 @@ function PromptletsAdmin() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(blankPromptlet());
 
-  const load = () => { setLoading(true); api.get("/admin/promptlets").then(({ data }) => setItems(data.items || [])).finally(() => setLoading(false)); };
+  const load = () => {
+    setLoading(true);
+    api.get("/admin/promptlets")
+      .then(({ data }) => setItems(data.items || []))
+      .catch((err) => toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message))
+      .finally(() => setLoading(false));
+  };
   useEffect(load, []);
 
   const create = async (e) => {
@@ -130,14 +145,18 @@ function PromptletsAdmin() {
   };
 
   const toggleFeature = async (slug) => {
-    await api.post(`/admin/promptlets/${slug}/feature`);
-    load();
+    try {
+      await api.post(`/admin/promptlets/${slug}/feature`);
+      load();
+    } catch (err) { toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
   };
 
   const remove = async (slug) => {
     if (!window.confirm(`Delete ${slug}?`)) return;
-    await api.delete(`/admin/promptlets/${slug}`);
-    load();
+    try {
+      await api.delete(`/admin/promptlets/${slug}`);
+      load();
+    } catch (err) { toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
   };
 
   return (
@@ -211,14 +230,19 @@ function UsersAdmin() {
   const [loading, setLoading] = useState(true);
   const load = () => {
     setLoading(true);
-    api.get(`/admin/users${q ? `?q=${encodeURIComponent(q)}` : ""}`).then(({ data }) => setItems(data.items || [])).finally(() => setLoading(false));
+    api.get(`/admin/users${q ? `?q=${encodeURIComponent(q)}` : ""}`)
+      .then(({ data }) => setItems(data.items || []))
+      .catch((err) => toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message))
+      .finally(() => setLoading(false));
   };
   useEffect(load, [q]);
 
   const update = async (user_id, patch) => {
-    await api.patch(`/admin/users/${user_id}`, patch);
-    toast.success("Updated.");
-    load();
+    try {
+      await api.patch(`/admin/users/${user_id}`, patch);
+      toast.success("Updated.");
+      load();
+    } catch (err) { toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
   };
 
   return (
@@ -251,15 +275,26 @@ function UsersAdmin() {
 function CategoriesAdmin() {
   const [items, setItems] = useState([]);
   const [name, setName] = useState("");
-  const load = () => api.get("/admin/categories").then(({ data }) => setItems(data.items || []));
+  const load = () =>
+    api.get("/admin/categories")
+      .then(({ data }) => setItems(data.items || []))
+      .catch((err) => toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message));
   useEffect(() => { load(); }, []);
   const add = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await api.post("/admin/categories", { name: name.trim(), active: true });
-    setName(""); load();
+    try {
+      await api.post("/admin/categories", { name: name.trim(), active: true });
+      setName(""); load();
+    } catch (err) { toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
   };
-  const remove = async (n) => { if (!window.confirm(`Delete ${n}?`)) return; await api.delete(`/admin/categories/${encodeURIComponent(n)}`); load(); };
+  const remove = async (n) => {
+    if (!window.confirm(`Delete ${n}?`)) return;
+    try {
+      await api.delete(`/admin/categories/${encodeURIComponent(n)}`);
+      load();
+    } catch (err) { toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
+  };
   return (
     <div data-testid="admin-categories">
       <form onSubmit={add} className="flex items-center gap-2 mb-4">
@@ -282,7 +317,10 @@ function CategoriesAdmin() {
 
 function CollectionsAdmin() {
   const [items, setItems] = useState([]);
-  const load = () => api.get("/admin/collections").then(({ data }) => setItems(data.items || []));
+  const load = () =>
+    api.get("/admin/collections")
+      .then(({ data }) => setItems(data.items || []))
+      .catch((err) => toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message));
   useEffect(() => { load(); }, []);
   return (
     <div data-testid="admin-collections">

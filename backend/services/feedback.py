@@ -6,10 +6,12 @@ before any knowledge promotion.
 """
 
 from datetime import datetime, timezone
+import os
 from typing import Optional
+import uuid
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import Depends
 from pydantic import BaseModel, Field
 
 
@@ -32,8 +34,8 @@ async def emit_prompt_aii_learning_signal(body: PromptFeedbackBody) -> bool:
     if body.feedback not in {"like", "dislike"}:
         return False
 
-    base_url = __import__("os").environ.get("NIMO_CORE_URL", "http://localhost:8787").rstrip("/")
-    integration_key = __import__("os").environ.get("NIMO_INTEGRATION_KEY")
+    base_url = os.environ.get("NIMO_CORE_URL", "http://localhost:8787").rstrip("/")
+    integration_key = os.environ.get("NIMO_INTEGRATION_KEY")
     if not integration_key:
         return False
 
@@ -50,7 +52,7 @@ async def emit_prompt_aii_learning_signal(body: PromptFeedbackBody) -> bool:
         },
     }
     headers = {"Content-Type": "application/json", "X-NIMO-INTEGRATION-KEY": integration_key}
-    timeout = float(__import__("os").environ.get("NIMO_CORE_TIMEOUT_MS", "5000")) / 1000
+    timeout = float(os.environ.get("NIMO_CORE_TIMEOUT_MS", "5000")) / 1000
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -73,9 +75,10 @@ def register_feedback_routes(api, db, get_current_user):
         body: PromptFeedbackBody,
         user: dict = Depends(get_current_user),
     ):
+        active_db = db() if callable(db) else db
         now = datetime.now(timezone.utc).isoformat()
         document = {
-            "feedback_id": f"feedback_{__import__('uuid').uuid4().hex}",
+            "feedback_id": f"feedback_{uuid.uuid4().hex}",
             "user_id": user["user_id"],
             "request_id": body.request_id,
             "feedback": body.feedback,
@@ -91,11 +94,14 @@ def register_feedback_routes(api, db, get_current_user):
                 "knowledge_promotion": "evaluation-required",
             },
         }
-        await db.prompt_feedback.update_one(
-            {"user_id": user["user_id"], "request_id": body.request_id, "feedback": {"$in": ["like", "dislike"]}},
-            {"$set": document},
-            upsert=True,
-        ) if body.feedback in {"like", "dislike"} and body.request_id else await db.prompt_feedback.insert_one(document)
+        if body.feedback in {"like", "dislike"} and body.request_id:
+            await active_db.prompt_feedback.update_one(
+                {"user_id": user["user_id"], "request_id": body.request_id, "feedback": {"$in": ["like", "dislike"]}},
+                {"$set": document},
+                upsert=True,
+            )
+        else:
+            await active_db.prompt_feedback.insert_one(document)
 
         if body.feedback in {"like", "dislike"}:
             await emit_prompt_aii_learning_signal(body)

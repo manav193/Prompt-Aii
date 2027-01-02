@@ -89,7 +89,11 @@ export default function Generate() {
   };
 
   const save = async () => {
-    if (!optimized) return;
+    if (!optimized) return false;
+    if (savedId) {
+      toast.info("Already saved to your library.");
+      return true;
+    }
     try {
       const { data } = await api.post("/generate/save", {
         name: idea.split("\n")[0].slice(0, 80) || "Untitled prompt",
@@ -100,15 +104,17 @@ export default function Generate() {
       });
       setSavedId(data.saved_id);
       toast.success("Saved to your library.");
+      return true;
     } catch (err) {
       toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message);
+      return false;
     }
   };
 
-  const toggleFav = () => {
+  const toggleFav = async () => {
     if (!savedId) {
-      save();
-      setFavorited(true);
+      const ok = await save();
+      if (ok) setFavorited(true);
       return;
     }
     setFavorited((v) => !v);
