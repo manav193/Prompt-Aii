@@ -1,9 +1,9 @@
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
-import { Mail, Shield, KeyRound, AtSign, BadgeCheck } from "lucide-react";
+import { Mail, Shield, AtSign, BadgeCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import { useState } from "react";
 
 export default function Settings() {
@@ -16,6 +16,8 @@ export default function Settings() {
     try {
       await api.post("/auth/resend-verification");
       toast.success("Verification link sent. Check the backend logs.");
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message);
     } finally { setResending(false); }
   };
 

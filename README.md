@@ -98,11 +98,11 @@ pytest -v
 
 ### Frontend tests & production build
 
-From `frontend/`:
+From `frontend/` (uses CRACO):
 
 ```bash
 CI=true npm test -- --watchAll=false
-npm run build
+CI=true npm run build
 ```
 
 ## Security Notes

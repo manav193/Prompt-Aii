@@ -3,7 +3,7 @@ import { ArrowRight, Check, CreditCard, Receipt, Crown, Coins } from "lucide-rea
 import { toast } from "sonner";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/contexts/AuthContext";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 
 export default function Billing() {
   const { user, fetchMe } = useAuth();
@@ -11,7 +11,7 @@ export default function Billing() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get("/me/usage").then(({ data }) => setCredits(data));
+    api.get("/me/usage").then(({ data }) => setCredits(data)).catch(() => {});
   }, []);
 
   const change = async (plan) => {
@@ -21,6 +21,8 @@ export default function Billing() {
       setCredits(data.credits);
       await fetchMe();
       toast.success(plan === "pro" ? "Welcome to Pro." : "Switched to Free.");
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail) || err.message);
     } finally { setBusy(false); }
   };
 

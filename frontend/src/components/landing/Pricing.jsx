@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 
 const tiers = [
@@ -77,13 +76,13 @@ export default function Pricing() {
                 ))}
               </ul>
               {t.name === "Enterprise" ? (
-                <Link
-                  to="#contact"
+                <a
+                  href="#contact"
                   className="mt-8 inline-flex w-full items-center justify-center rounded-full px-5 py-3 text-sm font-semibold btn-ghost-glass"
                   data-testid={`${t.testid}-cta`}
                 >
                   {t.cta}
-                </Link>
+                </a>
               ) : (
                 <span
                   className="mt-8 inline-flex w-full items-center justify-center rounded-full px-5 py-3 text-sm font-semibold btn-ghost-glass opacity-60 cursor-not-allowed"
